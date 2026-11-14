@@ -56,7 +56,7 @@ export function OrderSummary({
             )}
           </span>
         </div>
-        {paymentMethod === "installments" ? (
+        {paymentMethod === "installments" && installmentCommission > 0 ? (
           <div className="flex justify-between">
             <span className="text-slate-600">{t("checkout.summary.installmentFee")}</span>
             <span>{formatCurrencyAmount(installmentCommission, DEFAULT_CURRENCY_CODE)}</span>

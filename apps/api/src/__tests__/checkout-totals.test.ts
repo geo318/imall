@@ -44,7 +44,7 @@ function mockReads(rows: unknown[][]) {
   }) as unknown as typeof db.select;
 }
 
-test("Credo receives exactly the displayed total including delivery and commission", async () => {
+test("Dayavi receives exactly the displayed total: delivery included, no commission", async () => {
   Object.assign(env, { CREDO_ZERO_MERCHANT_ID: "133469" });
   const cartId = "12345678-1234-4234-8234-123456789abc";
   mockReads([
@@ -88,7 +88,7 @@ test("Credo receives exactly the displayed total including delivery and commissi
     }),
   );
   expect(response.status).toBe(200);
-  expect(chargedTetri).toBe(7716);
+  expect(chargedTetri).toBe(6996);
 });
 
 test("a completed cart returns its consumed status and no purchasable items", async () => {

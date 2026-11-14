@@ -93,7 +93,7 @@ export const customCheckoutRoutes = new Elysia({ prefix: "/custom-checkout" }).p
       (sum, product) => sum + product.price * product.qty,
       0,
     );
-    const commissionTetri = Math.round(subtotal * CREDO_COMMISSION_RATE * 100);
+    const commissionTetri = isZero ? 0 : Math.round(subtotal * CREDO_COMMISSION_RATE * 100);
     if (commissionTetri > 0) {
       credoProducts.push({
         id: `fee-${cartId.slice(0, 8)}`,

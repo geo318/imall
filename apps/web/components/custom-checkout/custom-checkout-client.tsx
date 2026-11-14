@@ -5,8 +5,6 @@ import { Input } from "@repo/ui/input";
 import { Loader2, Plus, ShoppingCart, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
-const COMMISSION_RATE = 0.12;
-
 type ProductRow = {
   id: number;
   title: string;
@@ -44,8 +42,8 @@ export function CustomCheckoutClient({ pass }: { pass: string }) {
       const qty = Math.max(1, Math.floor(toNumber(row.qty)) || 1);
       return sum + toNumber(row.price) * qty;
     }, 0);
-    const commission = base * COMMISSION_RATE;
-    return { base, commission, grand: base + commission };
+    // Dayavi (Credo zero) installments: no customer commission.
+    return { base, grand: base };
   }, [rows]);
 
   const validRows = rows.filter((row) => row.title.trim() && toNumber(row.price) > 0);
@@ -114,7 +112,6 @@ export function CustomCheckoutClient({ pass }: { pass: string }) {
       <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
         <div className="space-y-3">
           {rows.map((row, index) => {
-            const rowBase = toNumber(row.price) * Math.max(1, Math.floor(toNumber(row.qty)) || 1);
             return (
               <div
                 key={row.id}
@@ -166,14 +163,6 @@ export function CustomCheckoutClient({ pass }: { pass: string }) {
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
-                {rowBase > 0 && (
-                  <p className="text-xs text-slate-500 sm:col-span-4">
-                    {formatGel(rowBase)} + 12% installments ={" "}
-                    <span className="font-medium text-slate-700">
-                      {formatGel(rowBase * (1 + COMMISSION_RATE))}
-                    </span>
-                  </p>
-                )}
               </div>
             );
           })}
@@ -224,10 +213,6 @@ export function CustomCheckoutClient({ pass }: { pass: string }) {
           <div className="flex justify-between text-slate-600">
             <span>Subtotal</span>
             <span>{formatGel(totals.base)}</span>
-          </div>
-          <div className="flex justify-between text-slate-600">
-            <span>Installment commission (12%)</span>
-            <span>{formatGel(totals.commission)}</span>
           </div>
           <div className="flex justify-between border-t border-slate-200 pt-2 text-base font-semibold text-slate-900">
             <span>Total</span>

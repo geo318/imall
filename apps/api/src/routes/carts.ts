@@ -965,7 +965,11 @@ export const cartRoutes = new Elysia({ prefix: "/carts" })
         shipping,
         installmentCommission: commission,
         total: amount,
-      } = calculateCheckoutTotals(checkoutItems, payload.paymentType);
+      } = calculateCheckoutTotals(
+        checkoutItems,
+        payload.paymentType,
+        payload.provider === "credo" && payload.credoVariant === "zero",
+      );
 
       if (payload.provider === "keepz") {
         if (!isKeepzEcommerceConfigured()) {

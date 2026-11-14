@@ -507,6 +507,7 @@ export function useCheckoutController({
   const { subtotal, shipping, installmentCommission, total } = calculateCheckoutTotals(
     items,
     paymentMethod ?? "card",
+    installmentProvider === "credo" && credoVariant === "zero",
   );
 
   const checkPendingPayment = useCallback(async () => {
