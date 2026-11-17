@@ -3,7 +3,7 @@
 import { calculateCheckoutTotals } from "@repo/shared/checkout";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { getCart, syncInstallmentCheckoutStatus } from "@/actions/carts";
+import { getCart } from "@/actions/carts";
 import {
   createMyShippingAddress,
   getMyShippingAddresses,
@@ -20,14 +20,8 @@ import {
 import {
   buildCredoLaunchUrl,
   buildKeepzLaunchUrl,
-  clearPersistedInstallmentCookies,
   normalizeCredoMobile,
-  normalizeCredoRedirectUrl,
   normalizeKeepzPersonalNumber,
-  normalizeKeepzRedirectUrl,
-  type OnlineCheckoutPaymentType,
-  type OnlineCheckoutProvider,
-  readPersistedInstallmentState,
 } from "./credo-launch";
 import {
   type CheckoutPaymentMethod,
@@ -262,16 +256,9 @@ export function useCheckoutController({
   const [paymentMethod, setPaymentMethod] = useState<CheckoutPaymentMethod | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [checkingStatus, setCheckingStatus] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError);
-  const [pendingOrderCode, setPendingOrderCode] = useState<string | null>(null);
-  const [pendingRedirectUrl, setPendingRedirectUrl] = useState<string | null>(null);
   const [installmentProvider, setInstallmentProvider] = useState<InstallmentProvider | null>(null);
   const [keepzPersonalNumber, setKeepzPersonalNumber] = useState("");
-  const [pendingProvider, setPendingProvider] = useState<OnlineCheckoutProvider | null>(null);
-  const [pendingPaymentType, setPendingPaymentType] = useState<OnlineCheckoutPaymentType | null>(
-    null,
-  );
   const [shippingForm, setShippingForm] = useState<ShippingFormState>(EMPTY_SHIPPING_FORM);
   const [savedAddresses, setSavedAddresses] = useState<UserShippingAddress[]>([]);
   const [addressesLoading, setAddressesLoading] = useState(true);
@@ -279,11 +266,6 @@ export function useCheckoutController({
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(null);
   const [addressMessage, setAddressMessage] = useState<string | null>(null);
 
-  const installmentOrderCodeKey = `${cartKey}:installmentOrderCode`;
-  const installmentCartIdKey = `${cartKey}:installmentCartId`;
-  const installmentRedirectUrlKey = `${cartKey}:installmentRedirectUrl`;
-  const installmentProviderKey = `${cartKey}:installmentProvider`;
-  const installmentPaymentTypeKey = `${cartKey}:installmentPaymentType`;
   const hasEnoughAddressFieldsToSave = useMemo(
     () =>
       Boolean(
@@ -305,130 +287,11 @@ export function useCheckoutController({
         : false,
     [existingAddressMatch, shippingForm],
   );
-  const hydratePendingInstallmentState = useCallback(() => {
-    const cartId = readCartIdFromStorage(cartKey);
-    const localCartId = localStorage.getItem(installmentCartIdKey);
-    if (!cartId || (localCartId && localCartId !== cartId)) {
-      for (const key of [
-        installmentCartIdKey,
-        installmentOrderCodeKey,
-        installmentRedirectUrlKey,
-        installmentProviderKey,
-        installmentPaymentTypeKey,
-      ]) {
-        localStorage.removeItem(key);
-      }
-    }
-    const localOrderCode =
-      typeof globalThis.window !== "undefined"
-        ? localStorage.getItem(installmentOrderCodeKey)
-        : null;
-    const localRedirectUrl =
-      typeof globalThis.window !== "undefined"
-        ? localStorage.getItem(installmentRedirectUrlKey)
-        : null;
-    const localProvider =
-      typeof globalThis.window !== "undefined"
-        ? localStorage.getItem(installmentProviderKey)
-        : null;
-    const localPaymentType =
-      typeof globalThis.window !== "undefined"
-        ? localStorage.getItem(installmentPaymentTypeKey)
-        : null;
-    const persistedCookieState =
-      typeof document !== "undefined"
-        ? cartId
-          ? readPersistedInstallmentState(cartKey, document.cookie, cartId)
-          : null
-        : null;
-
-    const nextOrderCode = localOrderCode || persistedCookieState?.orderCode || null;
-    const rawRedirectUrl = localRedirectUrl || persistedCookieState?.redirectUrl || "";
-    const nextProvider =
-      localProvider === "credo" || localProvider === "keepz"
-        ? localProvider
-        : persistedCookieState?.provider || (nextOrderCode?.startsWith("IML-") ? "credo" : null);
-    const nextPaymentType =
-      localPaymentType === "card" || localPaymentType === "installments"
-        ? localPaymentType
-        : persistedCookieState?.paymentType || null;
-
-    const nextRedirectUrl =
-      nextProvider === "keepz"
-        ? normalizeKeepzRedirectUrl(rawRedirectUrl)
-        : normalizeCredoRedirectUrl(rawRedirectUrl);
-
-    setPendingOrderCode(nextOrderCode);
-    setPendingRedirectUrl(nextRedirectUrl);
-    setPendingProvider(nextProvider);
-    setPendingPaymentType(nextPaymentType);
-    if (persistedCookieState?.cartId)
-      localStorage.setItem(installmentCartIdKey, persistedCookieState.cartId);
-
-    if (
-      typeof globalThis.window !== "undefined" &&
-      persistedCookieState?.orderCode &&
-      !localOrderCode
-    ) {
-      localStorage.setItem(installmentOrderCodeKey, persistedCookieState.orderCode);
-    }
-    if (
-      typeof globalThis.window !== "undefined" &&
-      persistedCookieState?.redirectUrl &&
-      !localRedirectUrl
-    ) {
-      localStorage.setItem(installmentRedirectUrlKey, persistedCookieState.redirectUrl);
-    }
-    if (
-      typeof globalThis.window !== "undefined" &&
-      persistedCookieState?.provider &&
-      !localProvider
-    ) {
-      localStorage.setItem(installmentProviderKey, persistedCookieState.provider);
-    }
-    if (
-      typeof globalThis.window !== "undefined" &&
-      persistedCookieState?.paymentType &&
-      !localPaymentType
-    ) {
-      localStorage.setItem(installmentPaymentTypeKey, persistedCookieState.paymentType);
-    }
-  }, [
-    cartKey,
-    installmentCartIdKey,
-    installmentOrderCodeKey,
-    installmentPaymentTypeKey,
-    installmentProviderKey,
-    installmentRedirectUrlKey,
-  ]);
-
-  const clearInstallmentState = useCallback(() => {
-    setPendingOrderCode(null);
-    setPendingRedirectUrl(null);
-    setPendingProvider(null);
-    setPendingPaymentType(null);
-    if (globalThis.window) {
-      localStorage.removeItem(installmentOrderCodeKey);
-      localStorage.removeItem(installmentCartIdKey);
-      localStorage.removeItem(installmentRedirectUrlKey);
-      localStorage.removeItem(installmentProviderKey);
-      localStorage.removeItem(installmentPaymentTypeKey);
-    }
-    clearPersistedInstallmentCookies();
-  }, [
-    installmentCartIdKey,
-    installmentOrderCodeKey,
-    installmentPaymentTypeKey,
-    installmentProviderKey,
-    installmentRedirectUrlKey,
-  ]);
-
   useEffect(() => {
     let cancelled = false;
 
     async function loadCheckoutData() {
       const cartId = resolveStoredCartId(cartKey);
-      if (!cancelled) hydratePendingInstallmentState();
 
       const [cartResult, addressesResult] = await Promise.allSettled([
         cartId ? getCart(cartId) : Promise.resolve({ items: [] }),
@@ -441,7 +304,6 @@ export function useCheckoutController({
         setItems(cartResult.value.items ?? []);
         if (cartResult.value.status === "completed") {
           clearCheckoutCartKeys(cartKey, cartId);
-          clearInstallmentState();
           setStep("confirmation");
         }
       } else {
@@ -449,7 +311,6 @@ export function useCheckoutController({
         setItems([]);
         if (cartResult.reason instanceof Error && cartResult.reason.message === "Cart not found") {
           clearCheckoutCartKeys(cartKey, cartId);
-          clearInstallmentState();
         }
         setErrorMessage(
           cartResult.reason instanceof Error ? cartResult.reason.message : "Failed to load cart",
@@ -488,20 +349,7 @@ export function useCheckoutController({
     return () => {
       cancelled = true;
     };
-  }, [cartKey, hydratePendingInstallmentState, clearInstallmentState]);
-
-  useEffect(() => {
-    if (typeof globalThis.window === "undefined") {
-      return;
-    }
-
-    const onFocus = () => hydratePendingInstallmentState();
-
-    globalThis.window.addEventListener("focus", onFocus);
-    return () => {
-      globalThis.window.removeEventListener("focus", onFocus);
-    };
-  }, [hydratePendingInstallmentState]);
+  }, [cartKey]);
 
   const onlineInstallmentsAllowed = !loading && isOnlineInstallmentCartEligible(items);
   const { subtotal, shipping, installmentCommission, total } = calculateCheckoutTotals(
@@ -509,50 +357,6 @@ export function useCheckoutController({
     paymentMethod ?? "card",
     installmentProvider === "credo" && credoVariant === "zero",
   );
-
-  const checkPendingPayment = useCallback(async () => {
-    const cartId = readCartIdFromStorage(cartKey);
-    if (!pendingOrderCode || checkingStatus) return;
-    if (!cartId) {
-      setErrorMessage(t("checkout.installments.missingCart"));
-      return;
-    }
-    setCheckingStatus(true);
-    setErrorMessage(null);
-    try {
-      // Keepz finalizes through its verified callback; only Credo needs an explicit sync.
-      const completed =
-        pendingProvider === "credo"
-          ? (
-              await syncInstallmentCheckoutStatus(cartId, pendingOrderCode, {
-                provider: "credo",
-                paymentType: pendingPaymentType ?? "installments",
-              })
-            ).checkoutCompleted
-          : (await getCart(cartId)).status === "completed";
-      if (completed) {
-        clearCheckoutCartKeys(cartKey, cartId);
-        clearInstallmentState();
-        setStep("confirmation");
-      } else {
-        toast.info(t("checkout.installments.paymentPending"));
-      }
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : t("checkout.installments.syncFailed"),
-      );
-    } finally {
-      setCheckingStatus(false);
-    }
-  }, [
-    cartKey,
-    pendingOrderCode,
-    pendingProvider,
-    pendingPaymentType,
-    checkingStatus,
-    clearInstallmentState,
-    t,
-  ]);
 
   const applySavedAddress = useCallback(
     (address: UserShippingAddress) => {
@@ -704,10 +508,6 @@ export function useCheckoutController({
       setErrorMessage(t("checkout.installments.missingCart"));
       return;
     }
-    if (pendingOrderCode) {
-      setErrorMessage(t("checkout.installments.paymentPending"));
-      return;
-    }
     if (!items.length || !hasRequiredCredoCustomerData(shippingForm)) {
       setStep("shipping");
       setErrorMessage(t("checkout.shipping.continueValidation"));
@@ -781,7 +581,6 @@ export function useCheckoutController({
     }
   }, [
     cartKey,
-    pendingOrderCode,
     items,
     shippingForm,
     onlineInstallmentsAllowed,
@@ -821,12 +620,8 @@ export function useCheckoutController({
     },
     loading,
     submitting,
-    checkingStatus,
-    checkPendingPayment,
     errorMessage,
     setErrorMessage,
-    pendingOrderCode,
-    pendingRedirectUrl,
     installmentProvider,
     setInstallmentProvider: (provider: InstallmentProvider) => {
       setErrorMessage(null);
@@ -843,7 +638,6 @@ export function useCheckoutController({
       setKeepzPersonalNumber(value);
     },
     onlineInstallmentsAllowed,
-    clearInstallmentState,
     shippingForm,
     handleShippingFieldChange,
     savedAddresses,

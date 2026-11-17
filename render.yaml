@@ -67,9 +67,9 @@ services:
       - key: KEEPZ_DIRECT_SETTLEMENTS_CLIENT_SECRET
         sync: false
       - key: CREDO_MERCHANT_ID
-        value: "134582"
-      - key: CREDO_ZERO_MERCHANT_ID
         value: "133469"
+      - key: CREDO_ZERO_MERCHANT_ID
+        value: "134582"
 
   - type: web
     name: imall

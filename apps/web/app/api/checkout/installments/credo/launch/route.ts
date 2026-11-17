@@ -2,12 +2,6 @@ import { auth } from "@clerk/nextjs/server";
 import { env } from "@repo/shared";
 import { type NextRequest, NextResponse } from "next/server";
 import {
-  CHECKOUT_INSTALLMENT_CART_ID_COOKIE,
-  CHECKOUT_INSTALLMENT_CART_KEY_COOKIE,
-  CHECKOUT_INSTALLMENT_ORDER_CODE_COOKIE,
-  CHECKOUT_INSTALLMENT_PAYMENT_TYPE_COOKIE,
-  CHECKOUT_INSTALLMENT_PROVIDER_COOKIE,
-  CHECKOUT_INSTALLMENT_REDIRECT_URL_COOKIE,
   normalizeCheckoutReturnPath,
   normalizeCredoRedirectUrl,
 } from "@/components/checkout/credo-launch";
@@ -187,47 +181,7 @@ export async function GET(request: NextRequest) {
       redirectHost,
     });
 
-    const redirectResponse = NextResponse.redirect(redirectUrl);
-    const cookieOptions = {
-      path: "/",
-      sameSite: "lax" as const,
-      httpOnly: false,
-      secure: env.NODE_ENV === "production",
-      maxAge: 60 * 60 * 24,
-    };
-
-    redirectResponse.cookies.set(
-      CHECKOUT_INSTALLMENT_CART_ID_COOKIE,
-      encodeURIComponent(cartId),
-      cookieOptions,
-    );
-    redirectResponse.cookies.set(
-      CHECKOUT_INSTALLMENT_CART_KEY_COOKIE,
-      encodeURIComponent(cartKey),
-      cookieOptions,
-    );
-    redirectResponse.cookies.set(
-      CHECKOUT_INSTALLMENT_ORDER_CODE_COOKIE,
-      encodeURIComponent(orderCode),
-      cookieOptions,
-    );
-    redirectResponse.cookies.set(
-      CHECKOUT_INSTALLMENT_REDIRECT_URL_COOKIE,
-      encodeURIComponent(redirectUrl),
-      cookieOptions,
-    );
-    redirectResponse.cookies.set(
-      CHECKOUT_INSTALLMENT_PROVIDER_COOKIE,
-      encodeURIComponent("credo"),
-      cookieOptions,
-    );
-    redirectResponse.cookies.set(
-      CHECKOUT_INSTALLMENT_PAYMENT_TYPE_COOKIE,
-      encodeURIComponent("installments"),
-      cookieOptions,
-    );
-
-    return redirectResponse;
+    return NextResponse.redirect(redirectUrl);
   } catch (error) {
     console.error("[checkout.installments.launch] failed", {
       cartId,

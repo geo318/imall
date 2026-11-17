@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { Link, useSearchParams } from "@/i18n/navigation.client";
 import { useTranslations } from "@/i18n/provider";
 import { CheckoutConfirmation } from "./checkout-confirmation";
-import { CheckoutInstallmentBanner } from "./checkout-installment-banner";
 import { CheckoutProgress } from "./checkout-progress";
 import { sanitizeCheckoutCartKey } from "./checkout-routing";
 import { CheckoutSkeleton } from "./checkout-skeleton";
@@ -77,14 +76,6 @@ function CheckoutFlow({ cartKey, continueShoppingHref }: CheckoutClientProps) {
           {t("checkout.backToCart")}
         </Link>
 
-        <CheckoutInstallmentBanner
-          pendingOrderCode={checkout.pendingOrderCode}
-          pendingRedirectUrl={checkout.pendingRedirectUrl}
-          onClear={checkout.clearInstallmentState}
-          onCheckStatus={checkout.checkPendingPayment}
-          checkingStatus={checkout.checkingStatus}
-        />
-
         {checkoutErrorMessage ? (
           <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
             {checkoutErrorMessage}
@@ -106,7 +97,7 @@ function CheckoutFlow({ cartKey, continueShoppingHref }: CheckoutClientProps) {
                 addressMessage={checkout.addressMessage}
                 addressActionPending={checkout.addressActionPending}
                 saveAddressDisabled={checkout.saveAddressDisabled}
-                submitting={checkout.submitting || checkout.checkingStatus}
+                submitting={checkout.submitting}
                 onSaveAddress={() => checkout.persistCurrentAddress({ manual: true })}
                 onContinue={checkout.handleContinue}
               />
@@ -125,7 +116,7 @@ function CheckoutFlow({ cartKey, continueShoppingHref }: CheckoutClientProps) {
                 onlineInstallmentsAllowed={checkout.onlineInstallmentsAllowed}
                 onBack={() => checkout.setStep("shipping")}
                 onSubmit={checkout.handleContinue}
-                submitting={checkout.submitting || checkout.checkingStatus}
+                submitting={checkout.submitting}
               />
             ) : null}
           </div>

@@ -365,46 +365,6 @@ export async function startInstallmentCheckout(
   return result;
 }
 
-export type InstallmentStatusResult = {
-  orderCode: string;
-  statusId: number | null;
-  statusName: string;
-  checkoutCompleted: boolean;
-  statusProvider?: "credo" | "keepz";
-};
-
-export async function syncInstallmentCheckoutStatus(
-  cartId: string,
-  orderCode: string,
-  options: {
-    provider?: "credo" | "keepz";
-    paymentType?: "card" | "installments";
-  } = {},
-): Promise<InstallmentStatusResult> {
-  const response = await backendRequest(`/carts/${cartId}/checkout/installments/status`, {
-    method: "POST",
-    body: {
-      orderCode,
-      provider: options.provider,
-      paymentType: options.paymentType,
-    },
-  });
-
-  if (!response.ok) {
-    const errorMessage = await extractBackendError(
-      response,
-      "Failed to check installment status",
-      "syncInstallmentCheckoutStatus",
-    );
-    if (response.status === 404 && errorMessage === "NOT_FOUND") {
-      throw new Error("Installment status endpoint not found. Restart API dev server and retry.");
-    }
-    throw new Error(errorMessage);
-  }
-
-  return response.json();
-}
-
 export type RegisterManualInstallmentSaleInput = {
   provider: "crystal";
   comment?: string;
