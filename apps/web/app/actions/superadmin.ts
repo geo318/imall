@@ -365,6 +365,23 @@ export type SuperadminCredoStats = {
   total: CredoStatsTotals;
   applications: SuperadminCredoApplication[];
   applicationsTruncated: boolean;
+  commission: ShopCommission;
+};
+
+// Shop commission = (income - bank fee) x rate, bucketed per hour/day/month (Tbilisi time).
+export type ShopCommission = {
+  unit: "hour" | "day" | "month";
+  rate: number;
+  total: number;
+  sources: Array<{
+    source: "zero" | "standard" | "keepz";
+    income: number;
+    bankFeeRate: number;
+    bankFee: number;
+    shopCommission: number;
+  }>;
+  // bucket is Tbilisi local time, "YYYY-MM-DDTHH:MM".
+  series: Array<{ bucket: string; future: boolean; commission: number }>;
 };
 
 export async function getSuperadminCredoStats(

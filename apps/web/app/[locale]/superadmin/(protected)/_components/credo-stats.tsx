@@ -5,6 +5,7 @@ import type {
   SuperadminCredoStats,
 } from "@/app/actions/superadmin";
 import { Link } from "@/i18n/navigation.server";
+import { ShopCommissionCard } from "./shop-commission";
 
 const TZ = "Asia/Tbilisi";
 
@@ -347,6 +348,8 @@ export function CredoStats({ stats, date }: { stats: SuperadminCredoStats; date?
           </div>
         ))}
       </dl>
+
+      <ShopCommissionCard commission={stats.commission} />
 
       {total.approvedWithoutOrder > 0 && (
         <p className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">

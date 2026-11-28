@@ -321,6 +321,123 @@ export function startCredoApplicationSync() {
   setInterval(() => void tick(), SYNC_INTERVAL_MS);
 }
 
+// Shop commission = (income - bank fee) x 2.5%. Bank fees: Dayavi 0%, Credo installments 3%,
+// Keepz (card and installments) 3%.
+export const SHOP_COMMISSION_RATE = 0.025;
+export const BANK_FEE_RATES = { zero: 0, standard: 0.03, keepz: 0.03 } as const;
+const KEEPZ_PAYMENT_METHODS = ["card_keepz", "installments_keepz"];
+// Chart resolution per period.
+const BUCKET_UNIT: Record<CredoStatsRange, string> = {
+  day: "hour",
+  week: "day",
+  month: "day",
+  year: "month",
+};
+
+type IncomeBucket = {
+  bucket: string;
+  future: boolean;
+  zero: number;
+  standard: number;
+  keepz: number;
+};
+
+// Income per bucket:
+// - Credo: approved applications opened in the period (same cohort as the Approved card),
+//   excluding ones Credo later rejected or cancelled.
+// - Keepz: completed Keepz orders created in the period (the order is created when paid).
+async function getShopCommission(
+  range: CredoStatsRange,
+  start: ReturnType<typeof sql>,
+  end: ReturnType<typeof sql>,
+) {
+  const a = credoApplications;
+  const tz = sql.raw("'Asia/Tbilisi'");
+  const unit = BUCKET_UNIT[range];
+  const step = `1 ${unit}`;
+  // orders.created_at has no time zone; it was written with the DB session's zone.
+  const orderTime = sql`(${orders.createdAt} at time zone current_setting('TimeZone'))`;
+  // Buckets are generated in Tbilisi local time so month steps never drift.
+  const result = await db.execute<IncomeBucket>(sql`
+    with buckets as (
+      select generate_series(
+        ${start} at time zone ${tz},
+        (${end} at time zone ${tz}) - ${step}::interval,
+        ${step}::interval
+      ) as bucket
+    ), credo as (
+      select date_trunc(${unit}, ${a.createdAt} at time zone ${tz}) as bucket,
+        sum(${a.amount}) filter (where ${a.variant} = 'zero') as zero,
+        sum(${a.amount}) filter (where ${a.variant} = 'standard') as standard
+      from ${a}
+      where ${a.createdAt} >= ${start} and ${a.createdAt} < ${end}
+        and ${a.approvedAt} is not null
+        and ${a.statusId} is distinct from ${CREDO_REJECTED_STATUS_ID}
+        and ${a.statusId} is distinct from ${CREDO_CANCELED_STATUS_ID}
+      group by 1
+    ), keepz as (
+      select date_trunc(${unit}, ${orderTime} at time zone ${tz}) as bucket,
+        sum(${orders.total}) as keepz
+      from ${orders}
+      where ${orders.paymentMethod} in (${sql.join(
+        KEEPZ_PAYMENT_METHODS.map((method) => sql`${method}`),
+        sql`, `,
+      )})
+        and ${orders.status} = 'completed'
+        and ${orderTime} >= ${start} and ${orderTime} < ${end}
+      group by 1
+    )
+    select to_char(buckets.bucket, 'YYYY-MM-DD"T"HH24:MI') as bucket,
+      buckets.bucket > (now() at time zone ${tz}) as future,
+      coalesce(credo.zero, 0)::float8 as zero,
+      coalesce(credo.standard, 0)::float8 as standard,
+      coalesce(keepz.keepz, 0)::float8 as keepz
+    from buckets
+    left join credo on credo.bucket = buckets.bucket
+    left join keepz on keepz.bucket = buckets.bucket
+    order by buckets.bucket
+  `);
+
+  const net = (row: Pick<IncomeBucket, "zero" | "standard" | "keepz">) =>
+    row.zero * (1 - BANK_FEE_RATES.zero) +
+    row.standard * (1 - BANK_FEE_RATES.standard) +
+    row.keepz * (1 - BANK_FEE_RATES.keepz);
+  const round = (value: number) => Math.round(value * 100) / 100;
+
+  const series = result.rows.map((row) => ({
+    bucket: row.bucket,
+    // Buckets that haven't started yet: on the axis, but not drawn as zero.
+    future: row.future,
+    commission: round(net(row) * SHOP_COMMISSION_RATE),
+  }));
+  const income = result.rows.reduce(
+    (sum, row) => ({
+      zero: sum.zero + row.zero,
+      standard: sum.standard + row.standard,
+      keepz: sum.keepz + row.keepz,
+    }),
+    { zero: 0, standard: 0, keepz: 0 },
+  );
+  const sources = (["zero", "standard", "keepz"] as const).map((source) => {
+    const bankFee = income[source] * BANK_FEE_RATES[source];
+    return {
+      source,
+      income: round(income[source]),
+      bankFeeRate: BANK_FEE_RATES[source],
+      bankFee: round(bankFee),
+      shopCommission: round((income[source] - bankFee) * SHOP_COMMISSION_RATE),
+    };
+  });
+
+  return {
+    unit,
+    rate: SHOP_COMMISSION_RATE,
+    total: round(net(income) * SHOP_COMMISSION_RATE),
+    sources,
+    series,
+  };
+}
+
 // Applications opened in one Tbilisi day/week/month/year (the current one, or the one
 // containing `date`), with what Credo decided. Decisions may arrive days after opening.
 const APPLICATION_LIST_LIMIT = 500;
@@ -343,7 +460,7 @@ export async function getCredoApplicationStats(range: CredoStatsRange, date?: st
     sql<number>`(coalesce(sum(${a.amount}) filter (where ${where}), 0))::float8`;
   const all = sql`true`;
 
-  const [[period], [total], applications] = await Promise.all([
+  const [[period], [total], applications, commission] = await Promise.all([
     db
       .select({
         // ISO 8601 with offset, safe for JS Date parsing.
@@ -410,6 +527,7 @@ export async function getCredoApplicationStats(range: CredoStatsRange, date?: st
       .where(inRange)
       .orderBy(desc(a.createdAt))
       .limit(APPLICATION_LIST_LIMIT),
+    getShopCommission(range, start, end),
   ]);
 
   return {
@@ -418,5 +536,6 @@ export async function getCredoApplicationStats(range: CredoStatsRange, date?: st
     total,
     applications,
     applicationsTruncated: applications.length === APPLICATION_LIST_LIMIT,
+    commission,
   };
 }

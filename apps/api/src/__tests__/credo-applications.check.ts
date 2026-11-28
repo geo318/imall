@@ -328,9 +328,15 @@ assert.equal((await appRow(14))?.orderError, null);
 // The superadmin list shows each application's orders and flags approvals with no order.
 const listed = await getCredoApplicationStats("day");
 const row10 = listed.applications.find((app) => app.orderCode === code(10));
-assert.deepEqual(row10?.orders.map((o) => o.shopName), ["Check A", "Check B"]);
+assert.deepEqual(
+  row10?.orders.map((o) => o.shopName),
+  ["Check A", "Check B"],
+);
 assert(row10?.orders.every((o) => o.status === "completed" && o.shopSlug.startsWith("check-")));
-assert.match(listed.applications.find((app) => app.orderCode === code(12))?.orderError ?? "", /already/);
+assert.match(
+  listed.applications.find((app) => app.orderCode === code(12))?.orderError ?? "",
+  /already/,
+);
 assert.equal(listed.total?.approvedWithoutOrder, 1, "only 12 (custom 14 has no cart)");
 
 // Polling backoff: only due applications are fetched.
@@ -394,6 +400,77 @@ const [failed] = await db
   .where(eq(credoApplications.orderCode, code(29)));
 assert(failed?.checkedAt && Date.now() - failed.checkedAt.getTime() < 60_000);
 
+await cleanup();
+
+// ---- Shop commission: (income - bank fee) x 2.5% ------------------------------------
+const commissionBefore = (await getCredoApplicationStats("day")).commission;
+const approvedApp = async (
+  n: number,
+  variant: "zero" | "standard",
+  amount: number,
+  statuses: number[],
+) => {
+  await recordCredoApplication({
+    orderCode: code(n),
+    variant,
+    source: "custom",
+    amount,
+    request: {},
+    response: null,
+  });
+  for (const statusId of statuses)
+    await saveCredoApplicationStatus(code(n), { statusId, statusName: `S${statusId}`, raw: null });
+};
+await approvedApp(30, "zero", 1000, [3]); // Dayavi, 0% bank fee
+await approvedApp(31, "standard", 2000, [3, 12]); // Credo, 3%
+await approvedApp(32, "standard", 500, [3, 7]); // approved then cancelled -> no income
+await approvedApp(33, "standard", 700, [2]); // not approved -> no income
+await db.insert(orders).values([
+  {
+    tenantId: shopA.id,
+    paymentMethod: "card_keepz",
+    status: "completed",
+    total: "300.00",
+    installmentOrderCode: code(34),
+  },
+  {
+    tenantId: shopB.id,
+    paymentMethod: "installments_keepz",
+    status: "completed",
+    total: "100.00",
+    installmentOrderCode: code(34),
+  },
+  {
+    tenantId: shopA.id,
+    paymentMethod: "card_keepz",
+    status: "pending",
+    total: "999.00",
+    installmentOrderCode: code(35),
+  },
+]);
+const commission = (await getCredoApplicationStats("day")).commission;
+const delta = (source: "zero" | "standard" | "keepz") =>
+  (commission.sources.find((x) => x.source === source)?.income ?? 0) -
+  (commissionBefore.sources.find((x) => x.source === source)?.income ?? 0);
+assert.equal(delta("zero"), 1000);
+assert.equal(delta("standard"), 2000);
+assert.equal(delta("keepz"), 400, "completed Keepz orders only");
+// (1000 + 2000 x 0.97 + 400 x 0.97) x 0.025 = 83.20
+assert.equal(Math.round((commission.total - commissionBefore.total) * 100) / 100, 83.2);
+assert.equal(commission.series.length, 24, "hourly buckets for a day");
+assert.equal(
+  Math.round(commission.series.reduce((sum, b) => sum + b.commission, 0) * 100) / 100,
+  commission.total,
+  "series adds up to the total",
+);
+assert.equal((await getCredoApplicationStats("week")).commission.series.length, 7);
+assert.equal((await getCredoApplicationStats("month", "2026-02-10")).commission.series.length, 28);
+const yearSeries = (await getCredoApplicationStats("year", "2026-06-01")).commission.series;
+assert.deepEqual(
+  yearSeries.map((b) => b.bucket),
+  Array.from({ length: 12 }, (_, i) => `2026-${String(i + 1).padStart(2, "0")}-01T00:00`),
+  "month buckets never drift",
+);
 await cleanup();
 console.log("ok");
 process.exit(0);
