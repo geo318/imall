@@ -2,8 +2,8 @@ import { carts, db, orders } from "@repo/db";
 import { eq } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { z } from "zod";
-import { completeCartCheckout } from "./carts";
 import { decryptKeepzEnvelope } from "../integrations/keepz-ecommerce";
+import { completeCartCheckout, ordersForCode } from "../utils/cart-checkout";
 import { logger } from "../utils/logger";
 
 const KEEPZ_SUCCESS_STATUSES = new Set(["SUCCESS"]);
@@ -75,9 +75,7 @@ export const keepzCallbackRoutes = new Elysia({
   const queryRecord =
     query && typeof query === "object" ? (query as Record<string, unknown>) : null;
   const cartId =
-    queryRecord && typeof queryRecord.cartId === "string"
-      ? queryRecord.cartId.trim()
-      : "";
+    queryRecord && typeof queryRecord.cartId === "string" ? queryRecord.cartId.trim() : "";
   const paymentType =
     queryRecord &&
     typeof queryRecord.paymentType === "string" &&
@@ -88,8 +86,7 @@ export const keepzCallbackRoutes = new Elysia({
   try {
     const event = parseCallbackBody(body);
     if (!event) {
-      const rawBody =
-        body && typeof body === "object" ? (body as Record<string, unknown>) : null;
+      const rawBody = body && typeof body === "object" ? (body as Record<string, unknown>) : null;
       const hasEncryptedFields =
         rawBody && ("encryptedData" in rawBody || "encryptedKeys" in rawBody);
       if (!hasEncryptedFields) {
@@ -138,7 +135,7 @@ export const keepzCallbackRoutes = new Elysia({
         orderPatch.status = "cancelled";
       }
 
-      await db.update(orders).set(orderPatch).where(eq(orders.id, existingOrder.id));
+      await db.update(orders).set(orderPatch).where(ordersForCode(event.orderCode, orderPatch));
       set.status = 200;
       return { received: true };
     }

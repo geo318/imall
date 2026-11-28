@@ -303,3 +303,79 @@ export async function deleteSuperadminCategory(formData: FormData): Promise<void
 
   revalidatePath("/superadmin");
 }
+
+export type CredoStatsRange = "day" | "week" | "month" | "year";
+
+type CredoStatsTotals = {
+  opened: number;
+  approved: number;
+  rejected: number;
+  canceled: number;
+  pending: number;
+  openedAmount: number;
+  approvedAmount: number;
+  rejectedAmount: number;
+  canceledAmount: number;
+  pendingAmount: number;
+  approvedWithoutOrder: number;
+};
+
+// What we sent Credo when opening the application (prices in tetri).
+export type CredoApplicationRequest = {
+  merchantId?: string;
+  installmentLength?: number;
+  clientFullName?: string;
+  mobile?: string;
+  email?: string;
+  factAddress?: string;
+  products?: Array<{ id: string; title: string; amount: number; price: number }>;
+  meta?: Record<string, string>;
+};
+
+export type SuperadminCredoApplication = {
+  orderCode: string;
+  variant: string;
+  source: string;
+  cartId: string | null;
+  accountEmail: string | null;
+  amount: number;
+  statusId: number | null;
+  statusName: string | null;
+  statusHistory: Array<{ statusId: number | null; statusName: string; at: string }>;
+  statusRaw: unknown;
+  request: CredoApplicationRequest | null;
+  response: unknown;
+  approvedAt: string | null;
+  // Why no local order exists for an approved application; retried by the API sync.
+  orderError: string | null;
+  orders: Array<{
+    id: string;
+    status: string | null;
+    total: string;
+    shopSlug: string;
+    shopName: string;
+  }>;
+  checkedAt: string | null;
+  createdAt: string;
+};
+
+export type SuperadminCredoStats = {
+  range: CredoStatsRange;
+  period: { start: string; end: string };
+  total: CredoStatsTotals;
+  applications: SuperadminCredoApplication[];
+  applicationsTruncated: boolean;
+};
+
+export async function getSuperadminCredoStats(
+  range: CredoStatsRange,
+  date?: string,
+): Promise<SuperadminCredoStats> {
+  const query = new URLSearchParams({ range });
+  if (date) query.set("date", date);
+  const response = await superadminRequest(`/superadmin/installments/credo?${query}`);
+  if (!response.ok) {
+    throw new Error(response.status === 401 ? "Unauthorized" : "Failed to load Credo stats");
+  }
+  return response.json();
+}

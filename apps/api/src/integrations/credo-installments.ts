@@ -201,6 +201,8 @@ export async function createCredoInstallmentApplication(
 ): Promise<{
   orderCode: string;
   redirectUrl: string;
+  request: Record<string, unknown>;
+  response: unknown;
 }> {
   const merchantId = input.merchantId?.trim() || getCredoMerchantId();
   const secret = getCredoSecret();
@@ -280,7 +282,8 @@ export async function createCredoInstallmentApplication(
     throw new Error("Credo installment request succeeded but redirect URL is missing");
   }
 
-  return { orderCode, redirectUrl };
+  const { check: _check, ...request } = payload;
+  return { orderCode, redirectUrl, request, response: parsedBody ?? rawText };
 }
 
 export async function fetchCredoInstallmentStatus(
@@ -298,6 +301,7 @@ export async function fetchCredoInstallmentStatus(
   const response = await fetch(url.toString(), {
     method: "GET",
     headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
   });
 
   const rawText = await response.text();

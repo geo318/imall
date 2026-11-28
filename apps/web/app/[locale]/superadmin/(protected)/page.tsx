@@ -1,7 +1,9 @@
 import { Button } from "@repo/ui/button";
 import {
+  type CredoStatsRange,
   createSuperadminCategory,
   deleteSuperadminCategory,
+  getSuperadminCredoStats,
   listSuperadminCategoryRoots,
   listSuperadminShops,
   seedInitialSuperadminCategories,
@@ -12,15 +14,28 @@ import {
 } from "@/app/actions/superadmin";
 import { Link } from "@/i18n/navigation.server";
 import { SuperadminCategoryTree } from "./_components/category-tree";
+import { CredoStats } from "./_components/credo-stats";
 
-export default async function SuperadminPage() {
+const CREDO_RANGES: CredoStatsRange[] = ["day", "week", "month", "year"];
+
+export default async function SuperadminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ range?: string; date?: string }>;
+}) {
+  const { range, date } = await searchParams;
+  const credoDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
+  const credoRange = CREDO_RANGES.find((value) => value === range) ?? "day";
   let shops: Awaited<ReturnType<typeof listSuperadminShops>> = [];
+  let credoStats: Awaited<ReturnType<typeof getSuperadminCredoStats>> | null = null;
   let categoryRoots: Awaited<ReturnType<typeof listSuperadminCategoryRoots>> = [];
   let loadError: string | null = null;
 
   try {
     shops = await listSuperadminShops();
     categoryRoots = await listSuperadminCategoryRoots();
+    // Stats are best-effort: a failure here must not lock superadmin out of shop management.
+    credoStats = await getSuperadminCredoStats(credoRange, credoDate).catch(() => null);
   } catch (error) {
     loadError = error instanceof Error ? error.message : "Unauthorized";
   }
@@ -63,6 +78,14 @@ export default async function SuperadminPage() {
           </Button>
         </form>
       </div>
+
+      {credoStats ? (
+        <CredoStats stats={credoStats} date={credoDate} />
+      ) : (
+        <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          Credo installment stats are unavailable right now.
+        </p>
+      )}
 
       <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <table className="min-w-full text-sm">

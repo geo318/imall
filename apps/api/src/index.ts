@@ -24,6 +24,7 @@ import { userOrderRoutes } from "./routes/user-orders";
 import { resolveStorageProvider } from "./storage";
 import { resolveCloudinaryCredentials } from "./storage/cloudinary-storage";
 import { resolveUploadsDir, summarizeUploadsDirs } from "./storage/uploads-dir";
+import { startCredoApplicationSync } from "./utils/credo-applications";
 import { startProductStatsQueue } from "./utils/product-stats-queue";
 
 // Verify cartRoutes is loaded
@@ -212,6 +213,7 @@ async function bootstrapApi() {
 
   startAuctionCloser();
   startProductStatsQueue();
+  startCredoApplicationSync();
   // Prevent multiple stale API processes from silently sharing the same port.
   app.listen({
     port,

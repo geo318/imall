@@ -6,6 +6,7 @@ import {
   type CredoInstallmentProduct,
   createCredoInstallmentApplication,
 } from "../integrations/credo-installments";
+import { recordCredoApplication } from "../utils/credo-applications";
 import { logger } from "../utils/logger";
 
 // Manual/ad-hoc Credo installment checkout. Unlike the cart-based flow this
@@ -69,9 +70,7 @@ export const customCheckoutRoutes = new Elysia({ prefix: "/custom-checkout" }).p
     }
 
     const isZero = payload.credoVariant === "zero";
-    const merchantId = isZero
-      ? env.CREDO_ZERO_MERCHANT_ID?.trim()
-      : env.CREDO_MERCHANT_ID?.trim();
+    const merchantId = isZero ? env.CREDO_ZERO_MERCHANT_ID?.trim() : env.CREDO_MERCHANT_ID?.trim();
     if (!merchantId) {
       set.status = 503;
       return { error: "Credo installments are not configured", code: "CREDO_NOT_CONFIGURED" };
@@ -115,6 +114,14 @@ export const customCheckoutRoutes = new Elysia({ prefix: "/custom-checkout" }).p
         email: payload.email?.trim() || FALLBACK_EMAIL,
         factAddress: payload.factAddress?.trim() || FALLBACK_ADDRESS,
         meta: { mediatorShopName: "iMall" },
+      });
+      await recordCredoApplication({
+        orderCode: session.orderCode,
+        variant: payload.credoVariant,
+        source: "custom",
+        amount: subtotal + commissionTetri / 100,
+        request: session.request,
+        response: session.response,
       });
 
       logger.info("[Custom Checkout] Created Credo installment session", {

@@ -1,14 +1,4 @@
-import {
-  cartItems,
-  carts,
-  db,
-  inventoryLedger,
-  orderItems,
-  orders,
-  products,
-  tenants,
-  variants,
-} from "@repo/db";
+import { cartItems, carts, db, orders, products, tenants, variants } from "@repo/db";
 import { calculateCheckoutTotals, parseImageUrls } from "@repo/shared";
 import { and, eq, sql } from "drizzle-orm";
 import { Elysia } from "elysia";
@@ -20,7 +10,6 @@ import {
   getAvailableStock,
   getAvailableStockMap,
   getVariantInventoryStatusMap,
-  INVENTORY_REASONS,
 } from "../context";
 import {
   type CredoInstallmentProduct,
@@ -38,6 +27,7 @@ import {
   KeepzConfigError,
   refundKeepzOrder,
 } from "../integrations/keepz-ecommerce";
+import { applyCredoStatus, recordCredoApplication } from "../utils/credo-applications";
 import { sanitizePersistedImageUrls } from "../utils/image-urls";
 import { logger } from "../utils/logger";
 
@@ -111,42 +101,13 @@ const manualInstallmentCheckoutSchema = z.object({
   comment: z.string().trim().max(2000).optional(),
 });
 
-type CheckoutResult = {
-  orders: Array<{
-    orderId: string;
-    tenantId: string;
-    total: number;
-    currency: string;
-  }>;
-};
+import { type CheckoutResult, completeCartCheckout, ordersForCode } from "../utils/cart-checkout";
 
-type CompleteCartCheckoutOptions = {
-  paymentMethod?: string;
-  manualSale?: boolean;
-  manualSaleComment?: string | null;
-  orderStatus?: string;
-  installmentOrderCode?: string | null;
-  installmentStatusId?: number | null;
-  installmentStatusName?: string | null;
-  installmentFlowStage?: string | null;
-};
-
-const CREDO_APPROVED_STATUS_IDS = new Set([3, 4, 12, 5]);
-const CREDO_CANCELLED_STATUS_IDS = new Set([6, 7]);
 const KEEPZ_SUCCESS_STATUSES = new Set(["SUCCESS"]);
 const KEEPZ_CANCELLED_STATUSES = new Set(["FAILED", "CANCELED", "EXPIRED"]);
 const KEEPZ_DESERIALIZE_ERROR_PATTERN = /(can'?t|cannot)\s+deserialize\s+object/i;
 const KEEPZ_DEFAULT_MIN_ORDER_AMOUNT = 1.1;
 const KEEPZ_DEFAULT_MAX_ORDER_AMOUNT = 3000;
-
-function toInstallmentFlowStage(statusId: number | null, fallback: string | null): string | null {
-  if (statusId === 5) return "completed";
-  if (statusId === 12) return "pending";
-  if (statusId === 3 || statusId === 4) return "approved";
-  if (statusId === 6) return "rejected";
-  if (statusId === 7) return "cancelled";
-  return fallback;
-}
 
 function toKeepzFlowStage(status: string, fallback: string | null): string | null {
   if (status === "SUCCESS") return "completed";
@@ -302,159 +263,6 @@ function inferStatusProvider(
   }
 
   return validateOrderCodeForCart(payload.orderCode, cartId) ? "credo" : "keepz";
-}
-
-export async function completeCartCheckout(
-  cartId: string,
-  authUserId: string | null,
-  options: CompleteCartCheckoutOptions = {},
-): Promise<CheckoutResult> {
-  return db.transaction(async (tx) => {
-    // Lock the cart row for the transaction's duration. Concurrent checkout
-    // calls block here; when they resume they see status "completed" and
-    // throw 409 — preventing double orders without extra idempotency logic.
-    const [cart] = await tx
-      .select({ id: carts.id, status: carts.status, userId: carts.userId })
-      .from(carts)
-      .where(eq(carts.id, cartId))
-      .for("update");
-
-    if (!cart) {
-      throw new Response("Cart not found", { status: 404 });
-    }
-
-    const cartUserId = cart.userId;
-    if (cartUserId && authUserId !== cartUserId) {
-      throw new Response("Forbidden: You don't have access to this cart", { status: 403 });
-    }
-
-    if (cart.status !== "open") {
-      throw new Response("Cart is not open", { status: 409 });
-    }
-
-    // Fetch items (cart row already locked above)
-    const itemRows = await tx
-      .select({
-        variantId: cartItems.variantId,
-        tenantId: cartItems.tenantId,
-        qty: cartItems.qty,
-        price: variants.price,
-        currency: variants.currency,
-        productId: variants.productId,
-      })
-      .from(cartItems)
-      .innerJoin(variants, eq(cartItems.variantId, variants.id))
-      .where(eq(cartItems.cartId, cartId));
-
-    const items = itemRows.filter(
-      (
-        row,
-      ): row is (typeof itemRows)[number] & {
-        variantId: string;
-        tenantId: string;
-        qty: number;
-        price: string;
-      } => Boolean(row.variantId && row.tenantId && row.qty !== null && row.price !== null),
-    );
-    if (items.length === 0) {
-      throw new Response("Cart is empty", { status: 400 });
-    }
-
-    // Check stock for each item (using batched lookups per tenant)
-    const variantIdsByTenant = new Map<string, Set<string>>();
-    for (const item of items) {
-      if (!item.variantId || !item.tenantId) continue;
-      const tenantVariants = variantIdsByTenant.get(item.tenantId) ?? new Set<string>();
-      tenantVariants.add(item.variantId);
-      variantIdsByTenant.set(item.tenantId, tenantVariants);
-    }
-
-    const stockByTenant = new Map<string, Map<string, number>>();
-    await Promise.all(
-      Array.from(variantIdsByTenant.entries()).map(async ([tenantId, variantIds]) => {
-        stockByTenant.set(tenantId, await getAvailableStockMap(tenantId, Array.from(variantIds)));
-      }),
-    );
-
-    for (const item of items) {
-      const available = stockByTenant.get(item.tenantId)?.get(item.variantId) ?? 0;
-      if (available < (item.qty ?? 0)) {
-        throw new Response("Insufficient stock", { status: 409 });
-      }
-    }
-
-    // Group items by tenant for creating separate orders
-    const itemsByTenant = new Map<string, typeof items>();
-    for (const item of items) {
-      const tenantItems = itemsByTenant.get(item.tenantId) ?? [];
-      tenantItems.push(item);
-      itemsByTenant.set(item.tenantId, tenantItems);
-    }
-
-    // Create orders for each tenant
-    const createdOrders = [];
-    for (const [tenantId, tenantItems] of itemsByTenant.entries()) {
-      const currency = tenantItems[0]?.currency ?? "USD";
-      const total = tenantItems.reduce((sum, item) => {
-        const priceNumber = Number(item.price ?? 0);
-        return sum + priceNumber * (item.qty ?? 0);
-      }, 0);
-
-      const [order] = await tx
-        .insert(orders)
-        .values({
-          id: crypto.randomUUID(),
-          tenantId,
-          userId: cartUserId ?? authUserId ?? null,
-          status: options.orderStatus ?? "pending",
-          paymentMethod: options.paymentMethod ?? "card",
-          manualSale: options.manualSale ?? false,
-          manualSaleComment: options.manualSaleComment?.trim() || null,
-          installmentOrderCode: options.installmentOrderCode?.trim() || null,
-          installmentStatusId: options.installmentStatusId ?? null,
-          installmentStatusName: options.installmentStatusName ?? null,
-          installmentFlowStage: options.installmentFlowStage ?? null,
-          total: String(total),
-          currency,
-        })
-        .returning({ id: orders.id });
-      if (!order) {
-        throw new Response("Order creation failed", { status: 500 });
-      }
-
-      await tx.insert(orderItems).values(
-        tenantItems.map((item) => ({
-          id: crypto.randomUUID(),
-          tenantId,
-          orderId: order.id,
-          variantId: item.variantId,
-          qty: item.qty,
-          unitPrice: item.price,
-        })),
-      );
-      await tx.insert(inventoryLedger).values(
-        tenantItems.map((item) => ({
-          id: crypto.randomUUID(),
-          tenantId,
-          variantId: item.variantId,
-          delta: -Math.abs(item.qty),
-          reason: INVENTORY_REASONS.SALE,
-          refType: "order",
-          refId: order.id,
-        })),
-      );
-
-      createdOrders.push({ orderId: order.id, tenantId, total, currency });
-    }
-
-    // Mark cart as completed
-    await tx
-      .update(carts)
-      .set({ status: "completed", updatedAt: new Date() })
-      .where(eq(carts.id, cartId));
-
-    return { orders: createdOrders };
-  });
 }
 
 // Cart routes - single cart that can hold items from multiple shops
@@ -1119,6 +927,15 @@ export const cartRoutes = new Elysia({ prefix: "/carts" })
         factAddress: payload.factAddress,
         meta: credoMeta,
       });
+      await recordCredoApplication({
+        orderCode: session.orderCode,
+        variant: payload.credoVariant,
+        source: "cart",
+        cartId,
+        amount,
+        request: session.request,
+        response: session.response,
+      });
 
       logger.info("[Cart Route] Credo installment payload summary", {
         cartId,
@@ -1315,7 +1132,7 @@ export const cartRoutes = new Elysia({ prefix: "/carts" })
         ) {
           orderPatch.status = "cancelled";
         }
-        await db.update(orders).set(orderPatch).where(eq(orders.id, existingOrder.id));
+        await db.update(orders).set(orderPatch).where(ordersForCode(payload.orderCode, orderPatch));
       }
 
       return {
@@ -1462,7 +1279,7 @@ export const cartRoutes = new Elysia({ prefix: "/carts" })
           orderPatch.status = "partially_refunded";
         }
 
-        await db.update(orders).set(orderPatch).where(eq(orders.id, existingOrder.id));
+        await db.update(orders).set(orderPatch).where(ordersForCode(payload.orderCode, orderPatch));
       }
 
       return {
@@ -1573,48 +1390,9 @@ export const cartRoutes = new Elysia({ prefix: "/carts" })
           statusName: statusResult.statusName,
         });
 
-        const nextFlowStage = toInstallmentFlowStage(
-          statusResult.statusId,
-          existingOrder?.installmentFlowStage ?? null,
-        );
-
-        if (existingOrder) {
-          const orderPatch: Partial<typeof orders.$inferInsert> = {
-            installmentStatusId: statusResult.statusId,
-            installmentStatusName: statusResult.statusName,
-            installmentFlowStage: nextFlowStage,
-          };
-
-          if (statusResult.statusId === 5 && existingOrder.status !== "completed") {
-            orderPatch.status = "completed";
-            orderPatch.installmentDeliveredAt = new Date();
-            orderPatch.installmentVerificationCode = null;
-          } else if (
-            CREDO_CANCELLED_STATUS_IDS.has(statusResult.statusId ?? Number.NaN) &&
-            existingOrder.status !== "completed"
-          ) {
-            orderPatch.status = "cancelled";
-          }
-
-          await db.update(orders).set(orderPatch).where(eq(orders.id, existingOrder.id));
-          checkoutCompleted =
-            cart.status === "completed" ||
-            orderPatch.status === "completed" ||
-            existingOrder.status === "completed";
-        } else if (
-          cart.status === "open" &&
-          CREDO_APPROVED_STATUS_IDS.has(statusResult.statusId ?? 0)
-        ) {
-          checkoutResult = await completeCartCheckout(cartId, auth?.userId ?? null, {
-            paymentMethod: "installments_credo",
-            orderStatus: nextFlowStage === "completed" ? "completed" : "approved",
-            installmentOrderCode: payload.orderCode,
-            installmentStatusId: statusResult.statusId,
-            installmentStatusName: statusResult.statusName,
-            installmentFlowStage: nextFlowStage ?? "approved",
-          });
-          checkoutCompleted = true;
-        }
+        const sync = await applyCredoStatus(payload.orderCode, statusResult, cartId);
+        checkoutResult = sync.orders ? { orders: sync.orders } : null;
+        checkoutCompleted ||= sync.checkoutCompleted;
 
         return {
           orderCode: payload.orderCode,
@@ -1662,7 +1440,7 @@ export const cartRoutes = new Elysia({ prefix: "/carts" })
           orderPatch.status = "cancelled";
         }
 
-        await db.update(orders).set(orderPatch).where(eq(orders.id, existingOrder.id));
+        await db.update(orders).set(orderPatch).where(ordersForCode(payload.orderCode, orderPatch));
         checkoutCompleted =
           orderPatch.status === "completed" || existingOrder.status === "completed";
       } else if (cart.status === "open" && KEEPZ_SUCCESS_STATUSES.has(keepzStatus)) {

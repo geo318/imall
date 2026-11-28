@@ -2,6 +2,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   numeric,
   pgTable,
   primaryKey,
@@ -461,7 +462,8 @@ export const orders = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => ({
-    installmentOrderCodeUniqueIdx: uniqueIndex("orders_installment_order_code_unique").on(
+    // Not unique: a multi-shop cart gets one order per shop under the same bank order code.
+    installmentOrderCodeIdx: index("orders_installment_order_code_idx").on(
       table.installmentOrderCode,
     ),
     tenantInstallmentStageIdx: index("orders_tenant_installment_stage_idx").on(
@@ -469,6 +471,35 @@ export const orders = pgTable(
       table.installmentFlowStage,
       table.createdAt,
     ),
+  }),
+);
+
+// Every Credo application we open, so approval rates can be measured even when
+// no local order is created. Status is refreshed by the API's Credo status sync.
+export const credoApplications = pgTable(
+  "credo_applications",
+  {
+    orderCode: varchar("order_code", { length: 64 }).primaryKey(),
+    variant: varchar("variant", { length: 16 }).notNull(), // zero | standard
+    source: varchar("source", { length: 16 }).notNull(), // cart | custom
+    cartId: uuid("cart_id"),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    statusId: integer("status_id"),
+    statusName: varchar("status_name", { length: 64 }),
+    // What we sent Credo (customer, items, shop meta, term) and Credo's raw replies.
+    request: jsonb("request"),
+    response: jsonb("response"),
+    statusRaw: jsonb("status_raw"),
+    // [{ statusId, statusName, at }] appended whenever Credo's status changes.
+    statusHistory: jsonb("status_history").default([]).notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    // Why no local order exists for an approved application (retried by the sync).
+    orderError: text("order_error"),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => ({
+    createdAtIdx: index("credo_applications_created_at_idx").on(table.createdAt),
   }),
 );
 

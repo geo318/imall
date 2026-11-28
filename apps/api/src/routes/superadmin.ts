@@ -6,6 +6,7 @@ import { and, desc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { Elysia } from "elysia";
 import { z } from "zod";
 import { superadminGuard } from "../context";
+import { CREDO_STATS_RANGES, getCredoApplicationStats } from "../utils/credo-applications";
 
 const shopUpdateSchema = z
   .object({
@@ -76,6 +77,16 @@ const categorySeedScriptPath = fileURLToPath(
 
 export const superadminRoutes = new Elysia({ prefix: "/superadmin" })
   .use(superadminGuard)
+  .get("/installments/credo", async ({ query }) => {
+    const range = z.enum(CREDO_STATS_RANGES).catch("day").parse(query.range);
+    const date = z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional()
+      .catch(undefined)
+      .parse(query.date);
+    return getCredoApplicationStats(range, date);
+  })
   .get("/shops", async () => {
     return db
       .select({
