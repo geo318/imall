@@ -60,6 +60,19 @@ log("1/3", "Runtime env", {
   startupMemory: memorySnapshot(),
 });
 
+// React aborts each render's cacheController with an Error (on success too).
+// Until an Error's .stack is read, V8 keeps its raw stack frames, and those hold
+// the setImmediate objects they ran in. Node leaves immediates that already ran
+// linked to their neighbours, which belong to other requests. When clients hang
+// up mid-render, this chains one aborted request to the next, and none can be
+// freed until normal traffic breaks the chain (see AGENTS.md, December 13).
+// Reading .stack once stores it as a string and drops the frames.
+const originalAbort = AbortController.prototype.abort;
+AbortController.prototype.abort = function abort(reason) {
+  if (reason instanceof Error) void reason.stack;
+  return originalAbort.call(this, reason);
+};
+
 log("2/3", "Starting Next.js web server");
 // Run Next in this process: an idle supervisor's memory tells us nothing about
 // the actual web server, and adds another runtime to the container's RSS.
