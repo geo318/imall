@@ -112,6 +112,9 @@ const nextConfig = {
   // Toggle via NEXT_CACHE_COMPONENTS=false to disable without touching source.
   // 'use cache' directives remain in source — they become no-ops when this is off.
   cacheComponents: process.env.NEXT_CACHE_COMPONENTS !== "false",
+  // Keep the prefetch behaviour this app was built with on Next 16.1. Partial
+  // Prefetching is a separate opt-in that needs its own testing.
+  partialPrefetching: false,
   // Next has separate incremental and Cache Components stores using this budget.
   // Keep both small enough for Render's 512 MB web container.
   cacheMaxMemorySize: 16 * 1024 * 1024,
