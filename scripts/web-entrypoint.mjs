@@ -67,9 +67,18 @@ log("1/3", "Runtime env", {
 // up mid-render, this chains one aborted request to the next, and none can be
 // freed until normal traffic breaks the chain (see AGENTS.md, December 13).
 // Reading .stack once stores it as a string and drops the frames.
+// Checked on Node 22.23 and Next 16.5.1. It can go once React clears the abort
+// reason or Node unlinks immediates that have run; re-run the aborted-request
+// memory test after upgrading either. Only applies when Next is started here.
 const originalAbort = AbortController.prototype.abort;
 AbortController.prototype.abort = function abort(reason) {
-  if (reason instanceof Error) void reason.stack;
+  if (reason !== null && typeof reason === "object") {
+    try {
+      void reason.stack;
+    } catch {
+      // A throwing stack getter must not stop the signal from aborting.
+    }
+  }
   return originalAbort.call(this, reason);
 };
 
