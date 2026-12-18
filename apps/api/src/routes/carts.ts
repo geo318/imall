@@ -649,6 +649,14 @@ export const cartRoutes = new Elysia({ prefix: "/carts" })
       };
     }
 
+    if (payload.provider === "credo" || payload.paymentType === "installments") {
+      set.status = 410;
+      return {
+        error: "Installment payments are temporarily disabled",
+        code: "INSTALLMENTS_DISABLED",
+      };
+    }
+
     if (payload.provider === "credo" && payload.paymentType !== "installments") {
       set.status = 400;
       return {

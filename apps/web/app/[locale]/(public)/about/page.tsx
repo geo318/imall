@@ -1,6 +1,7 @@
 import { Button } from "@repo/ui/button";
 import { ArrowRight, Heart, Shield, Users, Zap } from "lucide-react";
 import Image from "next/image";
+import { notFound } from "next/navigation";
 import type { Locale } from "@/i18n/config";
 import { Link } from "@/i18n/navigation.server";
 import { getTranslations } from "@/i18n/server";
@@ -12,6 +13,8 @@ export const metadata = {
 
 // PPR: Fully static page (no dynamic slots needed)
 export default async function AboutPage({ params }: { params: Promise<{ locale: string }> }) {
+  notFound();
+
   const { locale } = await params;
   const t = await getTranslations(locale as Locale);
   const stats = t.raw("about.stats") as Array<{ value: string; label: string }>;

@@ -1,12 +1,11 @@
 "use client";
 
-import { Footer } from "@/components/footer/footer";
 import { locales } from "@/i18n/config";
 import { usePathname } from "@/i18n/navigation.client";
 
 /**
- * Layout wrapper that conditionally renders Header/Footer
- * Excludes them from auth pages which have their own layout
+ * Layout wrapper that conditionally renders the Header.
+ * Excludes it from auth pages which have their own layout.
  */
 type LayoutWrapperProps = Readonly<{
   children: React.ReactNode;
@@ -32,7 +31,6 @@ export function LayoutWrapper({ children, header }: LayoutWrapperProps) {
     <div className="min-h-screen flex flex-col">
       {header}
       <main className="flex-1">{children}</main>
-      <Footer />
     </div>
   );
 }

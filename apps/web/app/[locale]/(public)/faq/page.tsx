@@ -1,6 +1,5 @@
 import { ChevronDown } from "lucide-react";
 import type { Locale } from "@/i18n/config";
-import { Link } from "@/i18n/navigation.server";
 import { getTranslations } from "@/i18n/server";
 
 export const metadata = {
@@ -26,16 +25,7 @@ export default async function FAQPage({ params }: { params: Promise<{ locale: st
           <h1 className="mt-4 text-4xl font-semibold text-slate-900 sm:text-5xl">
             {t("faq.title")}
           </h1>
-          <p className="mt-4 max-w-3xl text-lg text-slate-600">
-            {t("faq.lead")}{" "}
-            <Link
-              href="/legal"
-              className="font-medium text-emerald-700 underline underline-offset-4"
-            >
-              {t("faq.leadLink")}
-            </Link>
-            .
-          </p>
+          <p className="mt-4 max-w-3xl text-lg text-slate-600">{t("faq.lead")}</p>
           <div className="mt-6 flex flex-wrap gap-2">
             <span className="rounded-full border border-emerald-200 bg-white/90 px-3 py-1 text-xs font-medium text-slate-700">
               {t("nav.products")}

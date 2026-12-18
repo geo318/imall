@@ -90,6 +90,13 @@ export async function GET(request: NextRequest) {
   const cartId = searchParams.get("cartId")?.trim();
   const cartKey = searchParams.get("cartKey")?.trim();
   const paymentType = searchParams.get("paymentType")?.trim() === "card" ? "card" : "installments";
+  if (paymentType === "installments") {
+    return buildErrorRedirect(
+      request,
+      searchParams.get("returnTo")?.trim() || null,
+      "Keepz installments are temporarily disabled.",
+    );
+  }
   const personalNumber = normalizeKeepzPersonalNumber(searchParams.get("personalNumber") || "");
   const isForeign = searchParams.get("isForeign")?.trim() === "true";
   const returnTo = searchParams.get("returnTo")?.trim() || null;

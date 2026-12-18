@@ -27,6 +27,7 @@ import {
   type CheckoutPaymentMethod,
   type CheckoutStep,
   EMPTY_SHIPPING_FORM,
+  INSTALLMENTS_DISABLED,
   type InstallmentProvider,
   mapAddressToShippingForm,
   mapShippingFormToAddressInput,
@@ -495,6 +496,10 @@ export function useCheckoutController({
   ]);
 
   const submitCheckout = useCallback(async () => {
+    if (INSTALLMENTS_DISABLED && paymentMethod === "installments") {
+      setErrorMessage("Installment payments are temporarily disabled.");
+      return;
+    }
     if (!paymentMethod) {
       setErrorMessage(t("checkout.payment.chooseMethod"));
       return;
@@ -616,7 +621,7 @@ export function useCheckoutController({
     paymentMethod,
     setPaymentMethod: (method: CheckoutPaymentMethod) => {
       setErrorMessage(null);
-      setPaymentMethod(method);
+      setPaymentMethod(INSTALLMENTS_DISABLED && method === "installments" ? null : method);
     },
     loading,
     submitting,

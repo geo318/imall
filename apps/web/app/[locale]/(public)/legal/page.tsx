@@ -1,4 +1,5 @@
 import { Scale } from "lucide-react";
+import { notFound } from "next/navigation";
 import type { Locale } from "@/i18n/config";
 import { getTranslations } from "@/i18n/server";
 import { getLegalSections } from "@/lib/legal";
@@ -16,6 +17,8 @@ export default async function LegalPage({
   params: Promise<{ locale: string }>;
   searchParams: Promise<{ section?: string }>;
 }) {
+  notFound();
+
   const { locale } = await params;
   const { section } = await searchParams;
   const currentLocale = locale as Locale;

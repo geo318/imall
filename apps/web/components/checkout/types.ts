@@ -4,6 +4,8 @@ export type CheckoutStep = "shipping" | "payment" | "confirmation";
 export type CheckoutPaymentMethod = "card" | "installments";
 export type InstallmentProvider = "credo" | "keepz" | "crystal";
 
+export const INSTALLMENTS_DISABLED = true;
+
 export type ShippingFormState = {
   firstName: string;
   lastName: string;
