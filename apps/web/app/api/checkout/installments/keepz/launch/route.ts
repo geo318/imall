@@ -3,7 +3,6 @@ import { env } from "@repo/shared";
 import { type NextRequest, NextResponse } from "next/server";
 import {
   normalizeCheckoutReturnPath,
-  normalizeKeepzPersonalNumber,
   normalizeKeepzRedirectUrl,
 } from "@/components/checkout/credo-launch";
 
@@ -89,28 +88,18 @@ export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const cartId = searchParams.get("cartId")?.trim();
   const cartKey = searchParams.get("cartKey")?.trim();
-  const paymentType = searchParams.get("paymentType")?.trim() === "card" ? "card" : "installments";
-  if (paymentType === "installments") {
+  if (searchParams.get("paymentType")?.trim() !== "card") {
     return buildErrorRedirect(
       request,
       searchParams.get("returnTo")?.trim() || null,
       "Keepz installments are temporarily disabled.",
     );
   }
-  const personalNumber = normalizeKeepzPersonalNumber(searchParams.get("personalNumber") || "");
-  const isForeign = searchParams.get("isForeign")?.trim() === "true";
+  const paymentType = "card";
   const returnTo = searchParams.get("returnTo")?.trim() || null;
 
   if (!cartId || !cartKey) {
     return buildErrorRedirect(request, returnTo, "Missing checkout cart context.");
-  }
-
-  if (paymentType === "installments" && !personalNumber) {
-    return buildErrorRedirect(
-      request,
-      returnTo,
-      "Personal number is required for Keepz installment checkout.",
-    );
   }
 
   try {
@@ -126,8 +115,6 @@ export async function GET(request: NextRequest) {
         body: JSON.stringify({
           provider: "keepz",
           paymentType,
-          personalNumber: paymentType === "installments" ? personalNumber : undefined,
-          isForeign: paymentType === "installments" ? isForeign : undefined,
         }),
         cache: "no-store",
         signal: AbortSignal.timeout(30_000),
